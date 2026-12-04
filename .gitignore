@@ -8,3 +8,6 @@ venv/
 .env
 .claude/
 *.log
+
+# The shared API CI's Node tools, installed by npm ci --prefix tools/api
+/tools/api/node_modules/
