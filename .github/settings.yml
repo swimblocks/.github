@@ -60,6 +60,13 @@ security_and_analysis:
   secret_scanning: enabled
   secret_scanning_push_protection: enabled
 
+# Dependabot alerts and security updates, in every repo: GitHub Free offers both to private
+# repos too. They meet the security guide's `security/dependencies`; how Dependabot is set up
+# is the dependency guide (docs/dependencies/README.md). Design 0008.
+dependabot:
+  alerts: true
+  security_updates: true
+
 # Branch protection for public repos is handled via GitHub Rulesets (see `rulesets:` below),
 # which support bypass actors so org owners and repo admins can force-push without extra steps
 # — just `git push origin main --force`. GitHub records the bypass in the audit log.

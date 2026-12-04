@@ -48,3 +48,19 @@ seen again before the repo goes public.
 **A real secret is never an exception.** Rotate it, and report it as
 [`SECURITY.md`](../../SECURITY.md) says. It's in the branch's history, so a commit that removes
 it doesn't make it safe.
+
+## Dependencies
+
+Every repo is told about known vulnerabilities in the code it depends on, and has their fixes
+proposed. It also waits before taking a newly published version, so a compromised release has
+time to be found and pulled before a SwimBlocks repo takes it.
+
+Dependabot does both, set up as the [dependency guide](../dependencies/README.md) says:
+
+| What | How | Rule |
+|---|---|---|
+| Known vulnerabilities | Dependabot alerts raise one on the Security tab, and Dependabot security updates propose its fix as a pull request straight away. [`settings.yml`](../../.github/settings.yml) turns both on in every repo, and the rollout turns them back on | [`dependencies/alerts`](../dependencies/README.md#alerts) |
+| New releases | Dependabot waits 7 days after a version is published before proposing it | [`dependencies/cooldown`](../dependencies/README.md#cooldown) |
+
+**Exceptions** are the dependency guide's: a repo may wait longer than 7 days, never shorter,
+and never turns alerts or security updates off.
