@@ -23,3 +23,4 @@ design, which links the one it changes.
 | [0005](0005-go-standard.md) | Go as an org language | implemented |
 | [0006](0006-aep-apis.md) | APIs follow the AEPs | proposed |
 | [0007](0007-review-standard.md) | Automatic readability review and a stricter Go lint set | implemented |
+| [0008](0008-dependabot-standard.md) | A Dependabot standard for every repo | proposed |
