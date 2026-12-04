@@ -155,7 +155,8 @@ and the file list of its default branch, and fails the repo if:
 - an entry isn't weekly, or any of its cooldown days (`default-days`, or a `semver-*-days`
   that overrides it) is shorter than the org's, or `cooldown.include`/`cooldown.exclude` exempts
   any dependency from that minimum;
-- an entry has no group that takes its minor and patch updates;
+- an entry has no group that takes its minor and patch updates, or any of its
+  version-update groups can include major updates;
 - a uv project has no `exclude-newer`, sets one longer than the org's cooldown, or sets a value
   other than the cooldown with no comment on the line above saying why.
 
