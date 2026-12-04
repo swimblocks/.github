@@ -404,11 +404,12 @@ def apply_dependabot(repo: str, block: dict[str, bool]) -> bool:
     return ok
 
 
-def dependabot_enabled(repo: str, feature: str) -> bool:
-    """Whether *feature* is on for *repo*. Raises CalledProcessError if unreadable.
+def dependabot_state(repo: str, feature: str) -> tuple[bool, bool]:
+    """Whether *feature* is on for *repo*, and whether GitHub has paused it.
 
     Alerts answer 204 when on and 404 when off. Security updates answer 200
-    with `enabled`; a 404 from either counts as off.
+    with `enabled` and `paused`; a 404 from either counts as off. Raises
+    CalledProcessError if the state can't be read.
     """
     result = subprocess.run(
         ["gh", "api", f"repos/{repo}/{DEPENDABOT_ENDPOINTS[feature]}"],
@@ -416,12 +417,13 @@ def dependabot_enabled(repo: str, feature: str) -> bool:
     )
     if result.returncode != 0:
         if "HTTP 404" in result.stderr:
-            return False
+            return False, False
         raise subprocess.CalledProcessError(
             result.returncode, result.args, result.stdout, result.stderr)
     if feature == "alerts":
-        return True
-    return bool(json.loads(result.stdout or "{}").get("enabled"))
+        return True, False
+    body = json.loads(result.stdout or "{}")
+    return bool(body.get("enabled")), bool(body.get("paused"))
 
 
 def verify_dependabot(repo: str, block: dict[str, bool]) -> bool:
@@ -432,9 +434,17 @@ def verify_dependabot(repo: str, block: dict[str, bool]) -> bool:
             continue
         want = bool(block[feature])
         try:
-            got = dependabot_enabled(repo, feature)
+            got, paused = dependabot_state(repo, feature)
         except subprocess.CalledProcessError as e:
             print(f"  FAIL dependabot {feature}: could not read back{gh_error(e)}")
+            ok = False
+            continue
+        if got and want and paused:
+            # GitHub pauses Dependabot's pull requests, security updates included,
+            # after 90 days with nobody acting on them. The setting reads as on,
+            # but no fixes arrive, and only a person acting on one resumes them.
+            print(f"  FAIL dependabot {feature}: on, but paused for inactivity; "
+                  f"merge or close a Dependabot pull request to resume it")
             ok = False
             continue
         marker = "OK " if got == want else "FAIL"

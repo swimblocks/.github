@@ -582,6 +582,16 @@ class TestDependabot:
         out = capsys.readouterr().out
         assert "FAIL dependabot security_updates: False (expected True)" in out
 
+    def test_verify_fails_when_security_updates_are_paused(self, monkeypatch, capsys):
+        # Paused for inactivity, the setting reads as on but no fixes arrive.
+        responses = {
+            "vulnerability-alerts": (0, "", ""),
+            "automated-security-fixes": (0, '{"enabled": true, "paused": true}', ""),
+        }
+        assert not self._verify(monkeypatch, responses)
+        out = capsys.readouterr().out
+        assert "FAIL dependabot security_updates: on, but paused for inactivity" in out
+
     def test_verify_reports_a_failed_readback(self, monkeypatch, capsys):
         # An error other than 404 is a failed read, not an answer of "off".
         responses = {
