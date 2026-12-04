@@ -438,6 +438,8 @@ of truth**; the table below is a human-readable summary.
 | `allow_update_branch` | `true` | "Update branch" button enabled on PRs. |
 | `secret_scanning` | `enabled` (public repos) | GitHub flags a committed credential. Free for public repos; GitHub Free doesn't offer it to private ones. |
 | `secret_scanning_push_protection` | `enabled` (public repos) | GitHub rejects a push carrying a recognised secret, before it's public. |
+| `dependabot.alerts` | `true` | Dependabot raises a known vulnerability in a dependency on the Security tab ([dependency guide](docs/dependencies/README.md#alerts)). |
+| `dependabot.security_updates` | `true` | Dependabot proposes the fix for a known vulnerability as a pull request. |
 
 ### Branch protection (same source of truth)
 

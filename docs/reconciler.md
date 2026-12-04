@@ -20,7 +20,7 @@ design.
 **`rollout.yml`** checks out a released tag and runs
 [`scripts/apply_settings.py`](../scripts/apply_settings.py) against every repo in the org. The
 script reads `settings.yml` and PATCHes any drift in merge methods, labels, branch protection,
-and rulesets, and checks that every repo carries the files it lists. Because it re-asserts every setting, it is also the drift check: anything changed
+rulesets, and Dependabot's alerts and security updates, and checks that every repo carries the files it lists. Because it re-asserts every setting, it is also the drift check: anything changed
 through the GitHub UI is put back. It triggers:
 
 - **On any release** — `release: published`, whether cut weekly by `release.yml` or by hand.
@@ -55,7 +55,7 @@ The reconciler's permissions are what the script's API calls require, one to one
 | Permission | Grants | Used for |
 |---|---|---|
 | Metadata read | `GET /repos/{repo}` | `gh repo list`, and reading back what was applied |
-| Administration read & write | `PATCH /repos/{repo}`, branch protection, rulesets | merge methods, protection, rulesets, and public repos' secret scanning and push protection |
+| Administration read & write | `PATCH /repos/{repo}`, branch protection, rulesets, `PUT /repos/{repo}/vulnerability-alerts`, `PUT /repos/{repo}/automated-security-fixes` | merge methods, protection, rulesets, public repos' secret scanning and push protection, and every repo's Dependabot alerts and security updates |
 | Issues read & write | `POST /repos/{repo}/labels` | creating any label `settings.yml` lists and the repo lacks |
 | Custom properties read & write | `PATCH /repos/{repo}/properties/values` | recording `settings_version` |
 | Secrets read & write | `PUT /repos/{repo}/actions/secrets/{name}`, and listing them | copying `settings.yml`'s `actions_secrets` into every repo, since GitHub Free gives private repos no org secrets (design 0007) |

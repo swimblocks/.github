@@ -371,6 +371,79 @@ def verify_security(repo: str, block: dict[str, str]) -> bool:
     return ok
 
 
+# ---------------------------------------------------------------------------
+# Dependabot
+#
+# Dependabot alerts and security updates, which `dependabot:` turns on in every
+# repo: GitHub Free offers both to private repos too (design 0008). They're repo
+# settings with an endpoint each, not part of `security_and_analysis`. Security
+# updates need alerts on, so alerts are set first.
+# ---------------------------------------------------------------------------
+
+DEPENDABOT_ENDPOINTS = {
+    "alerts": "vulnerability-alerts",
+    "security_updates": "automated-security-fixes",
+}
+
+
+def apply_dependabot(repo: str, block: dict[str, bool]) -> bool:
+    """Turn each feature in *block* on or off on *repo*. Returns False on failure."""
+    ok = True
+    for feature, endpoint in DEPENDABOT_ENDPOINTS.items():
+        if feature not in block:
+            continue
+        method = "PUT" if block[feature] else "DELETE"
+        try:
+            subprocess.run(
+                ["gh", "api", "-X", method, f"repos/{repo}/{endpoint}"],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+        except subprocess.CalledProcessError as e:
+            print(f"  FAIL dependabot {feature}: {method} failed{gh_error(e)}")
+            ok = False
+    return ok
+
+
+def dependabot_enabled(repo: str, feature: str) -> bool:
+    """Whether *feature* is on for *repo*. Raises CalledProcessError if unreadable.
+
+    Alerts answer 204 when on and 404 when off. Security updates answer 200
+    with `enabled`; a 404 from either counts as off.
+    """
+    result = subprocess.run(
+        ["gh", "api", f"repos/{repo}/{DEPENDABOT_ENDPOINTS[feature]}"],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        if "HTTP 404" in result.stderr:
+            return False
+        raise subprocess.CalledProcessError(
+            result.returncode, result.args, result.stdout, result.stderr)
+    if feature == "alerts":
+        return True
+    return bool(json.loads(result.stdout or "{}").get("enabled"))
+
+
+def verify_dependabot(repo: str, block: dict[str, bool]) -> bool:
+    """Confirm each feature in *block* is on or off on *repo*, as it asks."""
+    ok = True
+    for feature in DEPENDABOT_ENDPOINTS:
+        if feature not in block:
+            continue
+        want = bool(block[feature])
+        try:
+            got = dependabot_enabled(repo, feature)
+        except subprocess.CalledProcessError as e:
+            print(f"  FAIL dependabot {feature}: could not read back{gh_error(e)}")
+            ok = False
+            continue
+        marker = "OK " if got == want else "FAIL"
+        if got != want:
+            ok = False
+        print(f"  {marker} dependabot {feature}: {got} (expected {want})")
+    return ok
+
+
 # Top-level keys of the branch protection PUT body. Anything not in this set is
 # rejected by the API, so we filter `protection:` in the YAML down to these.
 PROTECTION_KEYS = {
@@ -610,6 +683,7 @@ def main(argv: list[str]) -> int:
         settings.get("actions_secrets") or [], dict(os.environ))
     files_block = settings.get("required_files") or []
     security_block = settings.get("security_and_analysis") or {}
+    dependabot_block = settings.get("dependabot") or {}
 
     failures: list[str] = []
     for repo in opts.repos:
@@ -649,6 +723,15 @@ def main(argv: list[str]) -> int:
         if files_block and not verify_required_files(
                 repo, files_block, settings_path.parents[1]):
             if repo not in failures:
+                failures.append(repo)
+
+        # Dependabot as well: GitHub Free offers alerts and security updates
+        # to private repos.
+        if dependabot_block:
+            dependabot_ok = apply_dependabot(repo, dependabot_block)
+            if dependabot_ok:
+                dependabot_ok = verify_dependabot(repo, dependabot_block)
+            if not dependabot_ok and repo not in failures:
                 failures.append(repo)
 
         is_public = get_repo_visibility(repo) == "public"

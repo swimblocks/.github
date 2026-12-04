@@ -501,3 +501,99 @@ class TestSecurity:
         assert not apply_settings.verify_security("o/r", self.BLOCK)
         out = capsys.readouterr().out
         assert "FAIL security_and_analysis: could not read back: gh: Bad Gateway" in out
+
+
+class TestDependabot:
+    BLOCK = {"alerts": True, "security_updates": True}
+
+    def test_apply_turns_alerts_on_before_security_updates(self, monkeypatch):
+        # Security updates need alerts on, so the order matters.
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0)
+
+        monkeypatch.setattr(apply_settings.subprocess, "run", fake_run)
+        assert apply_settings.apply_dependabot("o/r", self.BLOCK)
+        assert calls == [
+            ["gh", "api", "-X", "PUT", "repos/o/r/vulnerability-alerts"],
+            ["gh", "api", "-X", "PUT", "repos/o/r/automated-security-fixes"],
+        ]
+
+    def test_apply_turns_off_a_false_feature(self, monkeypatch):
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0)
+
+        monkeypatch.setattr(apply_settings.subprocess, "run", fake_run)
+        assert apply_settings.apply_dependabot("o/r", {"security_updates": False})
+        assert calls == [
+            ["gh", "api", "-X", "DELETE", "repos/o/r/automated-security-fixes"],
+        ]
+
+    def test_apply_failure_is_reported(self, monkeypatch, capsys):
+        def fake_run(cmd, **kwargs):
+            raise subprocess.CalledProcessError(
+                1, cmd, stderr="gh: Forbidden (HTTP 403)"
+            )
+
+        monkeypatch.setattr(apply_settings.subprocess, "run", fake_run)
+        assert not apply_settings.apply_dependabot("o/r", self.BLOCK)
+        out = capsys.readouterr().out
+        assert "FAIL dependabot alerts: PUT failed: gh: Forbidden" in out
+        assert "FAIL dependabot security_updates: PUT failed: gh: Forbidden" in out
+
+    def _verify(self, monkeypatch, responses: dict) -> bool:
+        # responses maps an endpoint to (returncode, stdout, stderr).
+        def fake_run(cmd, **kwargs):
+            endpoint = cmd[-1].rsplit("/", 1)[-1]
+            code, stdout, stderr = responses[endpoint]
+            return subprocess.CompletedProcess(cmd, code, stdout, stderr)
+
+        monkeypatch.setattr(apply_settings.subprocess, "run", fake_run)
+        return apply_settings.verify_dependabot("o/r", self.BLOCK)
+
+    def test_verify_passes_when_both_are_on(self, monkeypatch, capsys):
+        responses = {
+            "vulnerability-alerts": (0, "", ""),
+            "automated-security-fixes": (0, '{"enabled": true, "paused": false}', ""),
+        }
+        assert self._verify(monkeypatch, responses)
+        assert "FAIL" not in capsys.readouterr().out
+
+    def test_verify_fails_when_alerts_answer_404(self, monkeypatch, capsys):
+        responses = {
+            "vulnerability-alerts": (1, "", "gh: Not Found (HTTP 404)"),
+            "automated-security-fixes": (0, '{"enabled": true, "paused": false}', ""),
+        }
+        assert not self._verify(monkeypatch, responses)
+        out = capsys.readouterr().out
+        assert "FAIL dependabot alerts: False (expected True)" in out
+
+    def test_verify_fails_when_security_updates_are_off(self, monkeypatch, capsys):
+        responses = {
+            "vulnerability-alerts": (0, "", ""),
+            "automated-security-fixes": (0, '{"enabled": false, "paused": false}', ""),
+        }
+        assert not self._verify(monkeypatch, responses)
+        out = capsys.readouterr().out
+        assert "FAIL dependabot security_updates: False (expected True)" in out
+
+    def test_verify_reports_a_failed_readback(self, monkeypatch, capsys):
+        # An error other than 404 is a failed read, not an answer of "off".
+        responses = {
+            "vulnerability-alerts": (1, "", "gh: Bad Gateway (HTTP 502)"),
+            "automated-security-fixes": (0, '{"enabled": true, "paused": false}', ""),
+        }
+        assert not self._verify(monkeypatch, responses)
+        out = capsys.readouterr().out
+        assert "FAIL dependabot alerts: could not read back: gh: Bad Gateway" in out
+        assert "OK  dependabot security_updates: True" in out
+
+    def test_settings_turns_both_on(self):
+        root = Path(__file__).resolve().parents[1]
+        settings = apply_settings.load_settings(root / ".github" / "settings.yml")
+        assert settings["dependabot"] == self.BLOCK
