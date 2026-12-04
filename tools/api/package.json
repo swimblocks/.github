@@ -1,0 +1,9 @@
+{
+  "name": "swimblocks-api-tools",
+  "private": true,
+  "description": "Pinned Node tools for the shared API CI: Spectral and the AEP OpenAPI ruleset. See docs/api-ci.md.",
+  "devDependencies": {
+    "@aep_dev/aep-openapi-linter": "0.5.3",
+    "@stoplight/spectral-cli": "6.17.1"
+  }
+}

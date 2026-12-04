@@ -6,3 +6,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # The tools the shared API CI pins (docs/api-ci.md).
+  - package-ecosystem: gomod
+    directory: /tools/api
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /tools/api
+    schedule:
+      interval: weekly
