@@ -118,7 +118,10 @@ export default defineConfig(
   },
   // JavaScript files, this one included, sit outside tsconfig.json, so the type-checked
   // rules can't run on them.
-  { files: ["**/*.{js,mjs,cjs}"], extends: [tseslint.configs.disableTypeChecked] },
+  {
+    files: ["**/*.{js,mjs,cjs}"],
+    extends: [tseslint.configs.disableTypeChecked],
+  },
   prettier,
 );
 ```
@@ -131,7 +134,9 @@ export default defineConfig(
   `//nolint` does in Go. `require-description` enforces it, and a suppression that no longer
   suppresses anything is an error.
 - **Prettier owns formatting,** with its defaults and no configuration file.
-  `eslint-config-prettier` turns off the lint rules that would argue with it. The Google guide's
+  `eslint-config-prettier` turns off the lint rules that would argue with it. Prettier skips
+  what `.gitignore` lists, but would reformat `pnpm-lock.yaml`, which pnpm writes; a committed
+  `.prettierignore` holding that one line stops it. The Google guide's
   formatting rules come from Google's own formatter; Prettier is ours.
 
 The configuration is written out once, in `CONTRIBUTING.md`, and each repo copies it. To turn a
@@ -221,7 +226,11 @@ The first new TypeScript repo is the first real exercise of the reusable workflo
 
 ## Verification
 
-- **Pending:** `actionlint` passes on `reusable-typescript-ci.yml`.
+- **Done:** `actionlint` (v1.7.12) passes on `reusable-typescript-ci.yml`.
+- **Done:** the commands and `eslint.config.js` above, run on a scratch repo (pnpm 11.29,
+  TypeScript 6.0, ESLint 10.16, typescript-eslint 8.75, Prettier 3.10, Vitest 5.1), pass on
+  clean code and catch a floating promise, a non-null assertion and a suppression with no
+  reason.
 - **Pending:** the workflow runs green on a real runner, the first time a repo's `ci.yml` calls
   it.
 - **Pending:** the readability review picks `typescript.md` on a pull request that changes a
