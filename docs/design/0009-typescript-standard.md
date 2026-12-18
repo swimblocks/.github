@@ -48,7 +48,7 @@ The common setup among TypeScript practitioners, with nothing exotic:
 | Job | Tool |
 |---|---|
 | Runtime | Node.js, the current LTS release |
-| Packages | npm, which ships with Node |
+| Packages | pnpm |
 | Type checking | `tsc --noEmit`, `strict` |
 | Lint | ESLint with [typescript-eslint](https://typescript-eslint.io/)'s type-checked rules |
 | Format | Prettier |
@@ -59,28 +59,30 @@ The common setup among TypeScript practitioners, with nothing exotic:
   truth; CI reads it (`actions/setup-node` with `node-version-file: package.json`), and nobody
   repeats the version elsewhere. Node releases one LTS line a year from 27 on, so a repo moves
   once a year, when a new line enters LTS in October.
-- **npm, not pnpm or Yarn.** It's already installed wherever Node is, and Dependabot's `npm`
-  ecosystem handles it. pnpm's stricter dependency layout and default refusal to run install
-  scripts are real gains, but not enough to put a second package manager on every machine. Its
-  current default age gate also fails Dependabot pull requests whenever a transitive dependency
-  is newer than a day (see Dependencies). Revisit pnpm if an install script ever causes a
-  problem.
+- **pnpm, not npm, Yarn or Bun.** pnpm runs no dependency's install script unless the repo
+  allows it by name (`allowBuilds` in `pnpm-workspace.yaml`), which closes the route the npm
+  worms of 2025 spread by. It waits before installing a newly published version, and its
+  `node_modules` lets code import only what it declares. npm runs every install script and
+  can't allow just a few. Bun blocks scripts too, but it is a runtime as well, so it would split
+  us from Node LTS. Yarn's Plug'n'Play breaks too many tools to be worth it. The cost is one more
+  tool, and pnpm's version is pinned in each repo: `package.json`'s `devEngines.packageManager`,
+  which `pnpm init` writes.
 - **TypeScript version:** the newest release typescript-eslint supports. Today that is 6.x:
   TypeScript 7, the native compiler, doesn't yet expose the API typescript-eslint needs
   ([typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940)).
   Repos move to 7 once a typescript-eslint release supports it. Until then, running two
   compilers side by side isn't worth the speed for repos our size.
 - **Tool versions live in the repo.** TypeScript, ESLint, Prettier and Vitest are
-  `devDependencies`, so `package-lock.json` pins them and CI runs the same versions a
+  `devDependencies`, so `pnpm-lock.yaml` pins them and CI runs the same versions a
   developer does. Unlike golangci-lint, nothing is pinned in the workflow.
 - **Commands**, identical locally and in CI:
 
   ```bash
-  npm ci
-  npx tsc --noEmit
-  npx eslint .
-  npx prettier --check .
-  npx vitest run
+  pnpm install --frozen-lockfile
+  pnpm exec tsc --noEmit
+  pnpm exec eslint .
+  pnpm exec prettier --check .
+  pnpm exec vitest run
   ```
 
 ### Compiler settings
@@ -167,29 +169,36 @@ jobs:
     uses: swimblocks/.github/.github/workflows/reusable-typescript-ci.yml@main
 ```
 
-It runs `actions/setup-node` with `node-version-file: package.json` and npm's cache, then
-`npm ci` (fails when `package.json` and `package-lock.json` disagree, the counterpart of
-`uv sync --locked`), then the type check, lint, format check and tests above, each its own
+It installs pnpm at the version the repo pins (`pnpm/action-setup`), runs
+`actions/setup-node` with `node-version-file: package.json` and pnpm's cache, then
+`pnpm install --frozen-lockfile` (fails when `package.json` and `pnpm-lock.yaml` disagree, the
+counterpart of `uv sync --locked`), then the type check, lint, format check and tests above, each its own
 step so a failure says which gate failed.
 
 ### Dependencies
 
-- **Commit `package-lock.json`.** Change dependencies with `npm install` and `npm uninstall`.
+- **Commit `pnpm-lock.yaml`.** Change dependencies with `pnpm add` and `pnpm remove`.
+- **Allow install scripts by name.** A dependency that needs its install script (a native
+  module, `esbuild`) is listed under `allowBuilds` in `pnpm-workspace.yaml`, reviewed like any
+  change. pnpm reports any other that wants one, and doesn't run it.
 - **Wait 7 days for new versions**, as [0008](0008-dependabot-standard.md#cooldown) has every
-  ecosystem do. Dependabot's `npm` entry sets the cooldown; the repo's `.npmrc` sets
-  `min-release-age=7` (npm 11.10 or later), so a developer's `npm install` waits too. Whether
-  npm's age gate holds back a Dependabot security update is 0008's open question for uv's,
-  and the same test answers it.
+  ecosystem do. Dependabot's `npm` entry sets the cooldown, and `pnpm-workspace.yaml` sets
+  `minimumReleaseAge: 10080` (minutes), so a developer's `pnpm add` waits too. Dependabot turns
+  pnpm's age gate off for security updates. It doesn't for the transitive dependencies of an
+  ordinary update. When one of those was published inside the window, the update fails to
+  install ([pnpm#11068](https://github.com/pnpm/pnpm/issues/11068)) and goes through on a
+  re-run once it's old enough.
 
 ### Dependabot
 
-TypeScript repos use the `npm` ecosystem alongside `github-actions`, as
+TypeScript repos use the `npm` ecosystem, which covers pnpm, alongside `github-actions`, as
 [0008](0008-dependabot-standard.md)'s table already says.
 
 ### Devcontainers
 
 The devcontainer for a TypeScript repo uses the official Node feature at the LTS release and
-runs `npm ci` via `postCreateCommand`. The snippet lives in `CONTRIBUTING.md`, as Go's does.
+runs `pnpm install` via `postCreateCommand`, with pnpm installed at the version
+`package.json` pins. The snippet lives in `CONTRIBUTING.md`, as Go's does.
 
 ## Rollout
 
@@ -219,6 +228,8 @@ The first new TypeScript repo is the first real exercise of the reusable workflo
 
 - **TypeScript 7.** Move when typescript-eslint supports it; the change is a `devDependencies`
   bump in each repo and a line here.
-- **Install scripts.** npm runs dependencies' install scripts, which is how several npm worms
-  spread. `ignore-scripts=true` breaks packages that need them, and npm can't allow just a few.
-  If that becomes a problem, it is the case for pnpm.
+- **Dependabot and pnpm's age gate.** If failed updates from new transitive dependencies are
+  frequent, pnpm's fallback to an older version that meets the gate
+  ([pnpm#11203](https://github.com/pnpm/pnpm/issues/11203)) or Dependabot reading the gate
+  ([dependabot-core#13405](https://github.com/dependabot/dependabot-core/issues/13405)) would
+  fix it.
