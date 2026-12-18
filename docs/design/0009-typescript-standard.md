@@ -116,6 +116,9 @@ export default defineConfig(
       "@eslint-community/eslint-comments/require-description": "error",
     },
   },
+  // JavaScript files, this one included, sit outside tsconfig.json, so the type-checked
+  // rules can't run on them.
+  { files: ["**/*.{js,mjs,cjs}"], extends: [tseslint.configs.disableTypeChecked] },
   prettier,
 );
 ```
