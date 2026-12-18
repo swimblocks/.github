@@ -129,7 +129,8 @@ export default defineConfig(
   `eslint-config-prettier` turns off the lint rules that would argue with it. The Google guide's
   formatting rules come from Google's own formatter; Prettier is ours.
 
-Additions go in the org standard (`CONTRIBUTING.md`), not per repo.
+The configuration is written out once, in `CONTRIBUTING.md`, and each repo copies it. To turn a
+rule on or off, change it there, and every repo takes the change; no repo edits its own copy.
 
 Biome would do lint and format in one fast tool with no type-aware setup, but its rules don't
 yet cover the type-checked ones (`no-floating-promises`, the `no-unsafe-*` family) that catch
