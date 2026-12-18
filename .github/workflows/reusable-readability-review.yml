@@ -115,6 +115,7 @@ jobs:
           guides=""
           grep -qE '\.go$' <<<"$files" && guides="$guides go.md"
           grep -qE '\.py$' <<<"$files" && guides="$guides python.md"
+          grep -qE '\.(ts|tsx|mts|cts)$' <<<"$files" && guides="$guides typescript.md"
           echo "list=${guides# }" >> "$GITHUB_OUTPUT"
           [ -n "$guides" ] || echo "Nothing the style guide covers changed; nothing to review." >> "$GITHUB_STEP_SUMMARY"
 
@@ -201,8 +202,9 @@ jobs:
             The style guide is in .readability-review/: README.md holds the points for every language,
             and ${{ steps.guides.outputs.list }} the points for the languages this pull
             request changes. Each point's ID is its file and heading: general/names,
-            go/errors. go.md and python.md also adopt Google's style guides, whose ID is
-            go/google or python/google; cite the section you apply by its link.
+            go/errors. go.md, python.md and typescript.md also adopt Google's style guides,
+            whose ID is go/google, python/google or typescript/google; cite the section you
+            apply by its link.
 
             The change is .readability-review/changes.diff. The pull request's code is checked
             out in the working directory; read a changed file, or its callers, when a name or
