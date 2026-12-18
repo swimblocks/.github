@@ -1,0 +1,160 @@
+name: reusable-api-ci
+
+# Shared CI for a protobuf-first API (docs/design/0006-aep-apis.md, docs/api-ci.md). Call it
+# from a repo's own ci.yml:
+#
+#   jobs:
+#     api:
+#       uses: swimblocks/.github/.github/workflows/reusable-api-ci.yml@main
+#       with:
+#         proto-files: swimblocks/fetch/v1/fetch_service.proto
+#         openapi-documents: gen/openapi/fetch_service.openapi.yaml
+#         generate-command: go generate ./gen
+#
+# It checks, in the directory holding buf.yaml: the generated files are current, buf lint,
+# buf format, buf breaking against the pull request's base, the AEP api-linter, and Spectral
+# with the AEP OpenAPI ruleset. The tools are pinned once, in this repo's tools/api; the lint
+# configuration (buf.yaml, api-linter.yaml, the Spectral ruleset) is the calling repo's.
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The directory holding buf.yaml, relative to the repo root. Every other path is relative to it.
+        type: string
+        default: .
+      proto-root:
+        description: The buf module's directory, which the proto files' import paths start from.
+        type: string
+        default: api
+      proto-files:
+        description: The proto files api-linter checks, space-separated, relative to proto-root.
+        type: string
+        required: true
+      api-linter-config:
+        description: api-linter's configuration file. Not passed when the file does not exist.
+        type: string
+        default: api-linter.yaml
+      openapi-documents:
+        description: The OpenAPI documents Spectral checks, space-separated. Empty skips Spectral.
+        type: string
+        default: ""
+      spectral-ruleset:
+        description: The Spectral ruleset, which extends "@aep_dev/aep-openapi-linter".
+        type: string
+        default: .spectral.yaml
+      generate-command:
+        description: Regenerates every file made from the definition. CI runs it and fails if the committed files differ. Empty skips the check.
+        type: string
+        default: ""
+      tools-ref:
+        description: The ref of swimblocks/.github whose tools/api pins the tools. Match the ref the workflow is called at.
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # buf breaking reads the base commit from the repo's history.
+          fetch-depth: 0
+
+      - name: Check out the pinned tools
+        uses: actions/checkout@v7
+        with:
+          repository: swimblocks/.github
+          ref: ${{ inputs.tools-ref }}
+          path: .api-ci-tools
+          sparse-checkout: tools/api
+          persist-credentials: false
+
+      - name: Move the tools out of the repo
+        # Outside the workspace, they never show up in the generated-files diff.
+        working-directory: .
+        run: mv .api-ci-tools/tools/api "$RUNNER_TEMP/api-tools" && rm -rf .api-ci-tools
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ runner.temp }}/api-tools/go.mod
+          cache-dependency-path: ${{ runner.temp }}/api-tools/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install the tools
+        # buf, api-linter and the protoc plugins onto PATH, so generate-command can use them
+        # too; Spectral into the tools' node_modules.
+        run: |
+          GOBIN="$RUNNER_TEMP/api-tools/bin" go -C "$RUNNER_TEMP/api-tools" install tool
+          echo "$RUNNER_TEMP/api-tools/bin" >> "$GITHUB_PATH"
+          npm ci --prefix "$RUNNER_TEMP/api-tools" --no-audit --no-fund
+
+      - name: Generated files are current
+        # Run generate-command and commit the result.
+        if: ${{ inputs.generate-command != '' }}
+        env:
+          GENERATE: ${{ inputs.generate-command }}
+        run: |
+          bash -c "$GENERATE"
+          git add --intent-to-add --all
+          git diff --exit-code
+
+      - name: buf lint
+        if: ${{ !cancelled() }}
+        run: buf lint
+
+      - name: buf format
+        if: ${{ !cancelled() }}
+        run: buf format --diff --exit-code
+
+      - name: buf breaking
+        # Against the pull request's base; skipped on a push, and when the base has no
+        # buf.yaml here yet (a new API).
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          prefix=$(git rev-parse --show-prefix)
+          if ! git cat-file -e "$BASE:${prefix}buf.yaml" 2>/dev/null; then
+            echo "The base has no ${prefix}buf.yaml: nothing to compare against."
+            exit 0
+          fi
+          against="$(git rev-parse --show-toplevel)/.git#ref=$BASE"
+          if [ -n "$prefix" ]; then against="$against,subdir=${prefix%/}"; fi
+          buf breaking --against "$against"
+
+      - name: AEP protobuf linter
+        if: ${{ !cancelled() }}
+        env:
+          PROTO_ROOT: ${{ inputs.proto-root }}
+          PROTO_FILES: ${{ inputs.proto-files }}
+          CONFIG: ${{ inputs.api-linter-config }}
+        run: |
+          buf build -o "$RUNNER_TEMP/api.binpb"
+          config=()
+          if [ -f "$CONFIG" ]; then config=(--config "$CONFIG"); fi
+          # shellcheck disable=SC2086 # PROTO_FILES is a space-separated list
+          api-linter "${config[@]}" --descriptor-set-in "$RUNNER_TEMP/api.binpb" \
+            -I "$PROTO_ROOT" --set-exit-status --output-format github $PROTO_FILES
+
+      - name: AEP OpenAPI linter
+        if: ${{ !cancelled() && inputs.openapi-documents != '' }}
+        env:
+          RULESET: ${{ inputs.spectral-ruleset }}
+          DOCUMENTS: ${{ inputs.openapi-documents }}
+        run: |
+          # Spectral resolves the ruleset's extends from beside the ruleset.
+          modules="$(dirname "$RULESET")/node_modules"
+          [ -e "$modules" ] || ln -s "$RUNNER_TEMP/api-tools/node_modules" "$modules"
+          # shellcheck disable=SC2086 # DOCUMENTS is a space-separated list
+          "$RUNNER_TEMP/api-tools/node_modules/.bin/spectral" lint --fail-severity=warn \
+            --ruleset "$RULESET" $DOCUMENTS

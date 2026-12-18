@@ -251,6 +251,22 @@ agreement.
   and golangci-lint at a pinned version. Repo-specific gates (a coverage floor, an image
   build) go in further jobs in the repo's own `ci.yml`, beside the call.
 
+## APIs
+
+An HTTP or gRPC interface one program calls follows the [AEPs](https://aep.dev)
+([design 0006](docs/design/0006-aep-apis.md)): resource-oriented, versioned in the path and
+the protobuf package (`swimblocks.<api>.v<N>`), errors as RFC 9457 problem details over HTTP.
+Its definition is committed, protobuf-first, with an OpenAPI 3.1 document generated from it. A
+deviation from an AEP is recorded in the design that makes it, with the reason, and a PR that
+changes a definition needs its author's review of the definition itself.
+
+CI lints the definition with the shared
+[`reusable-api-ci.yml`](.github/workflows/reusable-api-ci.yml), called beside the language
+workflow: buf lint, format and breaking-change checks, the AEP api-linter, Spectral with the
+AEP OpenAPI ruleset, and a check that the generated files are current. The tools are pinned
+here, in [`tools/api/`](tools/api/). How to call it and run the same checks locally:
+[`docs/api-ci.md`](docs/api-ci.md).
+
 ## Code review
 
 Code follows the org style guide in [`docs/styleguide/`](docs/styleguide/README.md): the lint
