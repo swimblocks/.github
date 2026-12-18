@@ -3,8 +3,11 @@
 TypeScript code follows the [Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html).
 Its ID here is `typescript/google`.
 
-Beyond the [general points](README.md), these are the ones that take judgement and that
-SwimBlocks TypeScript code is most often held to.
+The org's ESLint set ([design 0009](../design/0009-typescript-standard.md#lint-and-format))
+enforces the parts a machine can check: no `any`, no non-null assertions, no floating promises,
+no `@ts-ignore`, throwing only `Error`s, and a strict type check under it. Prettier owns the
+formatting. Beyond the [general points](README.md), these are the ones that take judgement and
+that SwimBlocks TypeScript code is most often held to.
 
 ## Modules
 
@@ -13,22 +16,24 @@ imported. Code is organised in ES modules, not `namespace`s.
 
 ## Types
 
-No `any`. A value whose type isn't known yet is `unknown`, and is narrowed with a check before
-it's used. Data from outside the program (`JSON.parse`, a `fetch` response, a file) is checked
-where it comes in, so the rest of the code can trust its type.
+Data from outside the program (`JSON.parse`, a `fetch` response, a file) is `unknown` until it's
+checked, and it's checked where it comes in, so the rest of the code can trust its type.
 
-A type assertion (`x as Foo`) or a non-null assertion (`y!`) only silences the compiler. Write
-the runtime check instead; where the code guarantees the type and a check would be noise, keep
-the assertion and say in a comment what guarantees it. `@ts-ignore`, `@ts-expect-error` and
-`@ts-nocheck` aren't used outside tests.
+A type assertion (`x as Foo`) only silences the compiler. Write the runtime check instead; where
+the code guarantees the type and a check would be noise, keep the assertion and say in a comment
+what guarantees it.
 
 ## Errors
 
-Throw `new Error(...)` or a subclass of `Error`, never a string or a plain object. A `catch`
-binds `unknown`: narrow it before reading it. Handle an error once: don't log it and also
-rethrow it.
+A subclass of `Error` earns its place when a caller tells it apart; otherwise throw `Error` with
+a message that says what went wrong. Handle an error once: don't log it and also rethrow it.
 
 ## Async
 
-Every promise is awaited, returned or handled; none is left floating. Work that can run
-together runs together (`Promise.all`) rather than awaiting each in turn.
+Work that can run together runs together (`Promise.all`) rather than awaiting each in turn.
+
+## Lint findings
+
+A suppression names its rule and says why the finding doesn't apply here, in terms a reader can
+check: `// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- the schema check
+above proves the shape`. Suppress one line, not a file.
