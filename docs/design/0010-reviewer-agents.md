@@ -76,13 +76,19 @@ request can't widen the scopes it's judged by.
 ### The approver
 
 The approver is a machine user, `swimblocks-approver`, the only member of the team
-`@swimblocks/approvers`, with write access to every repo. A workflow in this repo, run on
-`pull_request_target` whenever a check or a review thread changes, approves as the approver when:
+`@swimblocks/approvers`, with write access to every repo.
 
-1. every changed file is in some scope;
-2. every scope covering a changed file has passed its check, on the pull request's latest commit;
-3. every review thread on the pull request is resolved;
-4. the pull request's other required checks have passed.
+It runs in one place: a workflow, `approve.yml`, in this repo, never in the repos it approves in.
+Every ten minutes, and on `workflow_dispatch`, it lists the open pull requests across the org and
+decides each one again from scratch. Checks finishing and threads being resolved fire no event it
+could trust in the other repos, so it polls rather than waiting for one; a pull request waits at
+most ten minutes once it's ready. It approves as the approver when:
+
+1. no changed file is `CODEOWNERS` or under `.github/`, whatever the scopes say;
+2. every changed file is in some scope;
+3. every scope covering a changed file has passed its check, on the pull request's latest commit;
+4. every review thread on the pull request is resolved;
+5. the pull request's other required checks have passed.
 
 Otherwise it does nothing, and says why in its job summary. If a later push dismisses its
 approval (`dismiss_stale_reviews_on_push`), it decides again on the new commit.
@@ -102,6 +108,8 @@ pyproject.toml             @swimblocks/maintainers @swimblocks/approvers
 uv.lock                    @swimblocks/maintainers @swimblocks/approvers
 **/go.mod                  @swimblocks/maintainers @swimblocks/approvers
 **/go.sum                  @swimblocks/maintainers @swimblocks/approvers
+/.github/                  @swimblocks/maintainers
+/CODEOWNERS                @swimblocks/maintainers
 ```
 
 CODEOWNERS is last-match-wins: for each file only the last line that matches counts. So `*` comes
@@ -113,10 +121,12 @@ A pull request needs an approval from an owner of every owned file it changes, s
 only satisfy a pull request whose files it owns, which is the same set `review-scopes.yml` puts in
 scopes. The reconciler fails a repo where the two disagree.
 
-**A change to CODEOWNERS or to the scopes always needs a person.** `CODEOWNERS` and `.github/` (the
-scopes file and the workflows) match only `*`, so they belong to the maintainers alone. The
-reconciler checks that it stays that way (below), so a later, broader line can't hand them to the
-approver unnoticed.
+**A change to CODEOWNERS or to the scopes always needs a person.** The last two lines give
+`CODEOWNERS` and everything under `.github/` (the scopes file and the workflows) back to the
+maintainers alone. They're needed: `**/go.mod` also matches a `.github/tools/go.mod`, and no
+earlier line can be written to leave `.github/` out. Coming last, they win over every scope line.
+The approver also refuses any pull request that touches those paths (rule 1 above), whatever
+CODEOWNERS says, so a new file there can't slip past before the reconciler next runs.
 
 ### The reconciler checks ownership
 
@@ -179,14 +189,16 @@ guards keep merges off the approver:
 still merge a pull request whose reviews haven't passed: a stuck or broken reviewer never blocks
 an urgent fix. GitHub records each bypass in the audit log.
 
-The token is an Actions secret in the org, and only the approver's workflow, run on
-`pull_request_target`, reads it. That runs the base branch's copy of the workflow, so a pull request
-can't change the workflow to leak the token. A Dependabot pull request gets Actions secrets on
-`pull_request_target`, because its base branch wasn't made by Dependabot. The token expires within a
-year and is rotated before it does.
+The token is a secret of an environment, `approver`, on this repo alone, and the environment only
+releases it to runs on `main`. `main` here is gated by the maintainers' review, so no unreviewed
+workflow can read the token: a workflow added on another branch, or in any other repo, never sees
+it. The repos the approver works in hold no copy of it, which also means GitHub Free's rule that
+private repos don't get the org's secrets doesn't matter. The token expires within a year and is
+rotated before it does.
 
 **The private-repo gap.** On GitHub Free, private repos have no rulesets and no enforced code owners.
-An approval there gates nothing, and no ruleset stops a merge. The approver's narrow token still
+An approval there gates nothing, and no ruleset stops a merge; it's still the signal that a pull
+request is ready. The approver's narrow token still
 can't merge, but an authoring bot's token can. Until the org moves to GitHub Team, a private repo
 relies on its workflows never calling merge.
 
@@ -235,13 +247,13 @@ The account brings upkeep either way: a token to rotate, and 2FA held by a perso
 ## Rollout
 
 1. The person creates `swimblocks-approver`, adds it to the org and to `@swimblocks/approvers`, and
-   stores its token as an org Actions secret. The maintainers join `@swimblocks/maintainers`.
+   stores its token in the `approver` environment on this repo, limited to `main`. The maintainers join `@swimblocks/maintainers`.
 2. `settings.yml` adds `swimblocks-merge` and turns on `require_last_push_approval`. The reconciler's
    ruleset check compares rules, not just names
    ([#45](https://github.com/swimblocks/.github/issues/45)), so a rule GitHub drops doesn't read as OK.
 3. `verify_codeowners` lands in the reconciler first, then the dependency reviewer, the approver's
    workflow and their callers, with `review-scopes.yml` and the new CODEOWNERS in the two pilot
-   repos. The approver's token goes into the org secret only once `verify_codeowners` passes on
+   repos. The approver's token goes into the environment only once `verify_codeowners` passes on
    both.
 4. After a few weeks of pilot, rollout under #16.
 
@@ -252,7 +264,9 @@ The account brings upkeep either way: a token to rotate, and 2FA held by a perso
 - A major update fails `review / dependencies` with a thread, and gets no approval until the thread
   is resolved.
 - A pull request that changes a file in no scope gets no approval.
-- A pull request that changes `review-scopes.yml` or its caller doesn't change what the run decides.
+- A pull request that changes `review-scopes.yml`, or anything under `.github/`, gets no approval.
+- A workflow pushed on a branch other than `main` here, or in another repo, can't read the token.
+- A pull request whose last check passes is approved within ten minutes.
 - The approver's token is refused on the merge endpoint and on a push.
 - A non-admin account with write access can't merge into `main` in a public repo.
 - The reconciler fails a repo whose CODEOWNERS and `review-scopes.yml` disagree.
