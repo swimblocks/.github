@@ -107,9 +107,13 @@ jobs:
         env:
           GENERATE: ${{ inputs.generate-command }}
         run: |
-          bash -c "$GENERATE"
+          # The nested bash doesn't inherit the step's fail-fast options, so a failed line in a
+          # multi-line command would otherwise be masked by a later one that succeeds.
+          bash -eo pipefail -c "$GENERATE"
+          # Against HEAD, not the index: --intent-to-add --all stages deletions, so a diff of
+          # the working tree against the index would miss a generated file that should be gone.
           git add --intent-to-add --all
-          git diff --exit-code
+          git diff --exit-code HEAD
 
       - name: buf lint
         if: ${{ !cancelled() }}
