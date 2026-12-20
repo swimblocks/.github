@@ -79,10 +79,16 @@ The approver is a machine user, `swimblocks-approver`, the only member of the te
 `@swimblocks/approvers`, with write access to every repo.
 
 It runs in one place: a workflow, `approve.yml`, in this repo, never in the repos it approves in.
-Every ten minutes, and on `workflow_dispatch`, it lists the open pull requests across the org and
-decides each one again from scratch. Checks finishing and threads being resolved fire no event it
-could trust in the other repos, so it polls rather than waiting for one; a pull request waits at
-most ten minutes once it's ready. It approves as the approver when:
+Every ten minutes, and on `workflow_dispatch`, it searches the org for open pull requests that
+touch only scoped files. When there are none, which is most of the time, it stops there, after one
+search. Otherwise it decides each one again from scratch. A pull request waits at most ten minutes
+once it's ready.
+
+It polls because the events that matter (a check finishing, a thread resolved) happen in the other
+repos, and sending one to this repo would take a token in every repo that can write here
+(`repository_dispatch` needs *Contents: write*). That's a worse trade than polling: this repo is
+public, so its Actions minutes are free, and a run that finds nothing takes seconds. GitHub
+disables a schedule after 60 days without a commit, which the weekly settings release prevents. It approves as the approver when:
 
 1. no changed file is `CODEOWNERS` or under `.github/`, whatever the scopes say;
 2. every changed file is in some scope;
