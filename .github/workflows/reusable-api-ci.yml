@@ -76,15 +76,18 @@ jobs:
           sparse-checkout: tools/api
           persist-credentials: false
 
+      - uses: actions/setup-go@v7
+        # Before the move: setup-go keys its module and build cache on a hash of go.sum, and
+        # it can hash only files inside the workspace. Without the cache, every run downloads
+        # and compiles buf and api-linter from source.
+        with:
+          go-version-file: .api-ci-tools/tools/api/go.mod
+          cache-dependency-path: .api-ci-tools/tools/api/go.sum
+
       - name: Move the tools out of the repo
         # Outside the workspace, they never show up in the generated-files diff.
         working-directory: .
         run: mv .api-ci-tools/tools/api "$RUNNER_TEMP/api-tools" && rm -rf .api-ci-tools
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: ${{ runner.temp }}/api-tools/go.mod
-          cache-dependency-path: ${{ runner.temp }}/api-tools/go.sum
 
       - uses: actions/setup-node@v7
         with:
