@@ -1,6 +1,6 @@
 # 0009 — TypeScript as an org language
 
-Status: proposed
+Status: implemented
 
 Tracking issue: [#107](https://github.com/swimblocks/.github/issues/107).
 
@@ -215,13 +215,16 @@ runs `pnpm install` via `postCreateCommand`, with pnpm installed at the version
 All under [#107](https://github.com/swimblocks/.github/issues/107), one pull request each:
 
 1. This design, the [TypeScript style guide](../styleguide/typescript.md) and the readability
-   review's TypeScript wiring.
-2. `reusable-typescript-ci.yml`, checked with `actionlint`.
+   review's TypeScript wiring ([#108](https://github.com/swimblocks/.github/pull/108)).
+2. `reusable-typescript-ci.yml`, checked with `actionlint`
+   ([#109](https://github.com/swimblocks/.github/pull/109)).
 3. `CONTRIBUTING.md` gains TypeScript under Quality gates, Dependencies and Environments, with
    the `eslint.config.js` and devcontainer snippets; `AGENTS.md` under Quality gates;
    `docs/development.md` lists Node as a prerequisite for TypeScript repos;
-   `scripts/create-repo.sh` prints the TypeScript CI caller.
-4. The calibration report reads `eslint-disable` suppressions alongside `//nolint`.
+   `scripts/create-repo.sh` prints the TypeScript CI caller
+   ([#110](https://github.com/swimblocks/.github/pull/110)).
+4. The calibration report reads `eslint-disable` suppressions alongside `//nolint`, in repos
+   with a `tsconfig.json`.
 
 The first new TypeScript repo is the first real exercise of the reusable workflow. Moving
 `rems-sync-apps-script` and `tinyurl-plugin` is up to each repo, under its own issue.

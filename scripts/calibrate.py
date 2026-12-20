@@ -3,8 +3,9 @@
 Reads what the org's repos and pull requests already record, and turns each case for
 changing the lint set or the style guide into an issue:
 
-- Lint suppressions: every `//nolint:` directive in the org's Go repos. A linter
-  suppressed SUPPRESSED_FLAG times or more is flagged.
+- Lint suppressions: every `//nolint:` directive in the org's Go repos, and every
+  `eslint-disable` directive in its TypeScript repos. A linter or rule suppressed
+  SUPPRESSED_FLAG times or more is flagged.
 - Disabled linters: each linter a Go repo's `.golangci.yml` disables is run, and its
   findings counted. One with a few findings is flagged as a candidate to switch on.
 - Readability findings: each comment the readability reviewer posted on a merged pull
@@ -214,6 +215,14 @@ def line_link(links: dict[str, str], repo: str, path: str, line: int) -> str:
 # ---------------------------------------------------------------------------
 
 NOLINT = re.compile(r"//nolint:([\w,-]+)(?:\s*//\s*(.*\S))?")
+# A comment that starts `eslint-disable a, b -- why`, or `-next-line` or `-line`.
+ESLINT_DISABLE = re.compile(
+    r"\s*eslint-disable(?:-next-line|-line)?(?=\s|$)(.*)", re.DOTALL
+)
+TYPESCRIPT_SOURCES = (".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs")
+TYPESCRIPT_SKIPPED = ("node_modules/", "dist/", "coverage/")
+ALL_RULES = "(all rules)"  # an eslint-disable that names no rule
+ALL_RULES_KEY = "all-rules"  # ALL_RULES in an issue key, which can't hold spaces
 
 
 @dataclass
@@ -223,6 +232,7 @@ class Suppression:
     line: int
     linter: str
     reason: str
+    language: str = "go"
 
 
 def parse_nolint(text: str) -> list[tuple[str, str]]:
@@ -232,6 +242,87 @@ def parse_nolint(text: str) -> list[tuple[str, str]]:
         return []
     reason = match.group(2) or ""
     return [(linter, reason) for linter in match.group(1).split(",") if linter]
+
+
+def js_comments(source: str) -> list[tuple[int, str]]:
+    """The (line, text) of each comment in JavaScript or TypeScript *source*.
+
+    Text inside string and template literals is skipped, so a string that looks like
+    a directive isn't counted. Regular expression literals aren't recognised; one
+    holding a quote or `//` can misplace what follows on its line.
+    """
+    found = []
+    i, line, n = 0, 1, len(source)
+    while i < n:
+        if source.startswith("//", i):
+            end = source.find("\n", i)
+            end = n if end < 0 else end
+            found.append((line, source[i + 2 : end]))
+            i = end
+        elif source.startswith("/*", i):
+            end = source.find("*/", i + 2)
+            end = n if end < 0 else end
+            body = source[i + 2 : end]
+            found.append((line, body))
+            line += body.count("\n")
+            i = end + 2
+        elif source[i] in "'\"`":
+            i, line = skip_literal(source, i, line)
+        else:
+            line += source[i] == "\n"
+            i += 1
+    return found
+
+
+def skip_literal(source: str, i: int, line: int) -> tuple[int, int]:
+    """Where the string or template literal starting at *i* ends, and the line there."""
+    quote, depth, i = source[i], 0, i + 1
+    while i < len(source):
+        c = source[i]
+        if c == "\\":
+            line += source[i + 1 : i + 2] == "\n"
+            i += 2
+            continue
+        line += c == "\n"
+        if quote == "`" and source.startswith("${", i):
+            depth, i = depth + 1, i + 2
+            continue
+        if depth and c == "}":
+            depth -= 1
+        elif not depth and (c == quote or (c == "\n" and quote != "`")):
+            return i + 1, line
+        i += 1
+    return i, line
+
+
+def parse_eslint_disable(comment: str) -> list[tuple[str, str]]:
+    """The (rule, reason) pairs a comment's `eslint-disable` directive suppresses.
+
+    *comment* is the comment's text without its `//` or `/* */`; ESLint reads a
+    directive only at its start. A directive that names no rule turns off every rule;
+    it is counted under ALL_RULES.
+    """
+    match = ESLINT_DISABLE.match(comment)
+    if not match:
+        return []
+    rules, _, reason = match.group(1).partition("--")
+    names = [r.strip() for r in rules.split(",") if r.strip()]
+    return [(name, " ".join(reason.split())) for name in names or [ALL_RULES]]
+
+
+def find_typescript_suppressions(repo: str, root: Path) -> list[Suppression]:
+    found = []
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root).as_posix()
+        if path.suffix not in TYPESCRIPT_SOURCES or not path.is_file():
+            continue
+        if any(rel.startswith(d) or f"/{d}" in rel for d in TYPESCRIPT_SKIPPED):
+            continue
+        source = path.read_text(encoding="utf-8", errors="replace")
+        for number, comment in js_comments(source):
+            for rule, reason in parse_eslint_disable(comment):
+                found.append(Suppression(repo, rel, number, rule, reason, "typescript"))
+    return found
 
 
 def find_suppressions(repo: str, root: Path) -> list[Suppression]:
@@ -256,26 +347,40 @@ def suppression_observations(
 ) -> list[Observation]:
     by_linter = defaultdict(list)
     for s in found:
-        by_linter[s.linter].append(s)
+        by_linter[(s.language, s.linter)].append(s)
     observations = []
-    for linter, group in sorted(by_linter.items()):
+    for (language, linter), group in sorted(by_linter.items()):
         ids = evidence_ids([(s.repo, s.path, s.linter, s.reason) for s in group])
         lines = {
             eid: f"{line_link(links, s.repo, s.path, s.line)}: {why}"
             for eid, s, why in zip(ids, group, reasons(group))
         }
-        statement = (
-            f"`{linter}` is suppressed {len(group)} times across the org's Go repos. "
-            "A linter suppressed this often is either set up wrong for how we write "
-            "Go, or wrong for us; the reasons below say which.\n\n"
-            f"**Suggested change:** configure `{linter}` in the org's `.golangci.yml` "
-            f"([lint set]({LINT_SET})) so these stop firing, or move it to the "
-            "disable list with the reason it doesn't fit.\n\n"
-            + listed(list(lines.values()))
-        )
+        if language == "typescript":
+            name = ALL_RULES_KEY if linter == ALL_RULES else linter
+            key = f"lint:typescript/{name}:suppressed"
+            statement = (
+                f"`{linter}` is suppressed {len(group)} times across the org's "
+                "TypeScript repos. A rule suppressed this often is either set up wrong "
+                "for how we write TypeScript, or wrong for us; the reasons below say "
+                "which.\n\n"
+                f"**Suggested change:** configure `{linter}` in the org's "
+                f"`eslint.config.js` ([lint set]({LINT_SET})) so these stop firing, or "
+                "turn it off there with the reason it doesn't fit.\n\n"
+            )
+        else:
+            key = f"lint:{linter}:suppressed"
+            statement = (
+                f"`{linter}` is suppressed {len(group)} times across the org's Go "
+                "repos. A linter suppressed this often is either set up wrong for how "
+                "we write Go, or wrong for us; the reasons below say which.\n\n"
+                f"**Suggested change:** configure `{linter}` in the org's "
+                f"`.golangci.yml` ([lint set]({LINT_SET})) so these stop firing, or "
+                "move it to the disable list with the reason it doesn't fit.\n\n"
+            )
+        statement += listed(list(lines.values()))
         observations.append(
             Observation(
-                key=f"lint:{linter}:suppressed",
+                key=key,
                 title=f"{linter} suppressed {len(group)} times",
                 flagged=len(group) >= SUPPRESSED_FLAG,
                 count=len(group),
@@ -815,7 +920,7 @@ def error_text(exc: Exception) -> str:
 
 @dataclass
 class LintEvidence:
-    """What the org's Go repos record about the lint set."""
+    """What the org's Go and TypeScript repos record about the lint set."""
 
     suppressions: list[Suppression] = field(default_factory=list)
     findings: list[LintFinding] = field(default_factory=list)
@@ -830,6 +935,9 @@ def read_repo(
     repo: str, path: Path, skip_lint: bool, lint: LintEvidence, run: Run
 ) -> None:
     """Add one cloned repo's suppressions and disabled linters' findings to *lint*."""
+    if (path / "tsconfig.json").exists():
+        print(f"{repo}: TypeScript")
+        lint.suppressions += find_typescript_suppressions(repo, path)
     if not (path / "go.mod").exists():
         return
     print(f"{repo}: Go")

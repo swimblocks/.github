@@ -73,6 +73,112 @@ class TestFindSuppressions:
         ]
 
 
+class TestParseEslintDisable:
+    def test_next_line_with_reason(self):
+        assert calibrate.parse_eslint_disable(
+            " eslint-disable-next-line @typescript-eslint/no-unsafe-assignment"
+            " -- checked above"
+        ) == [("@typescript-eslint/no-unsafe-assignment", "checked above")]
+
+    def test_several_rules_share_the_reason(self):
+        assert calibrate.parse_eslint_disable(
+            " eslint-disable-line no-console, no-alert -- a CLI"
+        ) == [("no-console", "a CLI"), ("no-alert", "a CLI")]
+
+    def test_multiline_block(self):
+        assert calibrate.parse_eslint_disable(
+            " eslint-disable\n  no-console,\n  no-alert\n  -- a CLI\n  that prints "
+        ) == [("no-console", "a CLI that prints"), ("no-alert", "a CLI that prints")]
+
+    def test_no_reason(self):
+        assert calibrate.parse_eslint_disable(
+            " eslint-disable-next-line no-console"
+        ) == [("no-console", "")]
+
+    def test_naming_no_rule_disables_all(self):
+        assert calibrate.parse_eslint_disable(" eslint-disable ") == [
+            (calibrate.ALL_RULES, "")
+        ]
+
+    def test_only_at_the_start_of_a_comment(self):
+        assert calibrate.parse_eslint_disable(" eslint-enable no-console ") == []
+        assert calibrate.parse_eslint_disable(" eslint-disabled for now") == []
+        assert calibrate.parse_eslint_disable(" see eslint-disable no-console") == []
+
+
+class TestJsComments:
+    def test_line_and_block_comments_with_their_first_line(self):
+        source = "a(); // one\n/* two\n   lines */ b();\n// three\n"
+        assert calibrate.js_comments(source) == [
+            (1, " one"),
+            (2, " two\n   lines "),
+            (4, " three"),
+        ]
+
+    def test_strings_and_templates_are_not_comments(self):
+        source = (
+            "const a = '// eslint-disable-line no-console';\n"
+            'const b = "/* x */";\n'
+            "const c = `\n// ${f('//')} /* y */\n`;\n"
+            "// real\n"
+        )
+        assert calibrate.js_comments(source) == [(6, " real")]
+
+    def test_escaped_quotes_stay_in_the_string(self):
+        assert calibrate.js_comments("x = 'it\\'s // not';\n// yes\n") == [(2, " yes")]
+
+
+class TestFindTypescriptSuppressions:
+    def test_finds_directives_and_skips_installed_and_built_code(self, tmp_path):
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "fetch_page.ts").write_text(
+            "const a = 1;\n// eslint-disable-next-line no-console -- a CLI\n"
+        )
+        for skipped in ("node_modules/dep", "dist", "src/coverage"):
+            (tmp_path / skipped).mkdir(parents=True)
+            (tmp_path / skipped / "x.js").write_text(
+                "// eslint-disable-line no-console\n"
+            )
+        (tmp_path / "README.md").write_text("// eslint-disable-line no-console\n")
+        found = calibrate.find_typescript_suppressions("swimblocks/site", tmp_path)
+        assert [(s.path, s.line, s.linter, s.reason, s.language) for s in found] == [
+            ("src/fetch_page.ts", 2, "no-console", "a CLI", "typescript"),
+        ]
+
+
+class TestSuppressionObservationsByLanguage:
+    def test_typescript_rules_get_their_own_key_and_advice(self):
+        links = {"swimblocks/site": "https://github.com/swimblocks/site/blob/abc"}
+        found = [
+            calibrate.Suppression(
+                "swimblocks/site", "a.ts", 1, "no-console", "r", "typescript"
+            ),
+            calibrate.Suppression(
+                "swimblocks/fetch-service", "a.go", 1, "no-console", "r"
+            ),
+        ]
+        go, ts = calibrate.suppression_observations(found, {**LINKS, **links})
+        assert go.key == "lint:no-console:suppressed"
+        assert ts.key == "lint:typescript/no-console:suppressed"
+        assert "eslint.config.js" in ts.statement
+        assert ".golangci.yml" in go.statement
+
+    def test_a_rule_less_directive_has_a_key_the_issue_marker_reads(self):
+        found = [
+            calibrate.Suppression(
+                "swimblocks/fetch-service",
+                "a.ts",
+                1,
+                calibrate.ALL_RULES,
+                "",
+                "typescript",
+            )
+        ]
+        (obs,) = calibrate.suppression_observations(found, LINKS)
+        marker = f"<!-- calibration-key: {obs.key} -->"
+        assert calibrate.KEY_MARKER.search(marker).group(1) == obs.key
+
+
 class TestSuppressionObservations:
     def suppressions(self, n):
         return [

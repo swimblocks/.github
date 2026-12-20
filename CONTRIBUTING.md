@@ -279,7 +279,8 @@ agreement.
   `// eslint-disable-next-line <rule> -- <reason>`. `require-description` rejects a
   suppression with no reason, and one that no longer suppresses anything is an error. How to
   answer the findings that take judgement:
-  [TypeScript style guide](docs/styleguide/typescript.md#lint-findings).
+  [TypeScript style guide](docs/styleguide/typescript.md#lint-findings). The weekly
+  calibration report reads these suppressions too, as it does Go's.
 
   Run `pnpm exec tsc --noEmit`, `pnpm exec eslint .` (`--fix` to auto-fix) and
   `pnpm exec prettier --check .` (`--write` to fix) before pushing.
