@@ -153,6 +153,14 @@ For Go repos (`fetch-service`), also:
   lint results match CI's. Install the release binary rather than with `go install`, which
   golangci-lint doesn't support.
 
+For TypeScript repos, also:
+
+- **[Node.js](https://nodejs.org/en/download)**, the current LTS release. The repo's
+  `package.json` names it in `engines.node`.
+- **[pnpm](https://pnpm.io/installation)** 11 or later. The repo pins its exact version in
+  `package.json`'s `devEngines.packageManager`, and pnpm switches to it on its own.
+- TypeScript, ESLint, Prettier and Vitest are installed per repo by `pnpm install`.
+
 See each repo's own README for repo-specific setup beyond this.
 
 ## Out of scope for this doc

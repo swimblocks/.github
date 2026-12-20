@@ -156,9 +156,11 @@ costs little.
 
 ### Naming
 
-The [naming guideline](../../CONTRIBUTING.md#naming-files-and-directories) applies. Source files
-are `kebab-case`, as the Google guide's examples and most TypeScript projects are:
-`web-bot-auth.ts`, `web-bot-auth.test.ts`.
+The [naming guideline](../../CONTRIBUTING.md#naming-files-and-directories) applies unchanged:
+source files are `snake_case`, as the Google guide also has them (`web_bot_auth.ts`,
+`web_bot_auth.test.ts`). Many open-source TypeScript projects use `kebab-case`, but that is not
+a reason to depart from both. Files whose names a tool fixes, such as `eslint.config.js` and
+`pnpm-workspace.yaml`, are left alone.
 
 ### Tests
 

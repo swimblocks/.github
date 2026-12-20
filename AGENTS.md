@@ -133,6 +133,19 @@ does). Where a repo does not say, ask before running any command that does one o
   [`swimblocks/.github/.github/workflows/reusable-go-ci.yml@main`](.github/workflows/reusable-go-ci.yml).
 - Go version: the current stable release, named only by `go.mod`'s `go` directive.
 
+**TypeScript repos:**
+
+- Type check: `pnpm exec tsc --noEmit` (`strict`).
+- Lint: `pnpm exec eslint .` (config in the repo's `eslint.config.js`, which carries the org
+  set from [CONTRIBUTING.md](CONTRIBUTING.md#quality-gates); don't add rules per repo).
+  Auto-fix with `--fix`. Format: `pnpm exec prettier --check .` (`--write` to fix).
+- Tests: `pnpm exec vitest run`.
+- Dependencies: pnpm. Commit `pnpm-lock.yaml`; change deps with `pnpm add` / `pnpm remove`.
+  Don't add to `allowBuilds` without saying why.
+- CI: each repo's `ci.yml` calls
+  [`swimblocks/.github/.github/workflows/reusable-typescript-ci.yml@main`](.github/workflows/reusable-typescript-ci.yml).
+- Node version: the current LTS release, named only by `package.json`'s `engines.node`.
+
 ## 6. Dependencies
 
 - **`uv` manages dependencies.** Direct runtime deps go in `pyproject.toml` under

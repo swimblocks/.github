@@ -234,29 +234,82 @@ agreement.
   suggest changes to this list.
 
   Run `golangci-lint run` (and `golangci-lint run --fix` to auto-fix) before pushing.
-- **Tests:** `uv run pytest -q`; in Go repos, `go test ./...`. Add coverage for new behaviour
-  and regressions.
+- **Lint (TypeScript):** TypeScript repos use [ESLint](https://eslint.org/) with
+  [typescript-eslint](https://typescript-eslint.io/)'s strict type-checked rules, configured by
+  a committed `eslint.config.js`. Every TypeScript repo carries the same one, unchanged:
+
+  ```js
+  import comments from "@eslint-community/eslint-plugin-eslint-comments/configs";
+  import js from "@eslint/js";
+  import prettier from "eslint-config-prettier/flat";
+  import { defineConfig } from "eslint/config";
+  import tseslint from "typescript-eslint";
+
+  export default defineConfig(
+    { ignores: ["dist/", "coverage/"] },
+    js.configs.recommended,
+    tseslint.configs.strictTypeChecked,
+    tseslint.configs.stylisticTypeChecked,
+    comments.recommended,
+    {
+      languageOptions: { parserOptions: { projectService: true } },
+      linterOptions: { reportUnusedDisableDirectives: "error" },
+      rules: {
+        "@eslint-community/eslint-comments/require-description": "error",
+      },
+    },
+    // JavaScript files, this one included, sit outside tsconfig.json, so the type-checked
+    // rules can't run on them.
+    {
+      files: ["**/*.{js,mjs,cjs}"],
+      extends: [tseslint.configs.disableTypeChecked],
+    },
+    prettier,
+  );
+  ```
+
+  `tsconfig.json` sets `"strict": true` and `"noUncheckedIndexedAccess": true`, and `tsc
+  --noEmit` type-checks the repo. [Prettier](https://prettier.io/) formats the code, with its
+  defaults and no configuration file; a committed `.prettierignore` lists `pnpm-lock.yaml`.
+  Why this set: [design 0009](docs/design/0009-typescript-standard.md#lint-and-format). As with
+  Go, the configuration above is the only record of the set, and changing it is a change to
+  the org standard, made here.
+
+  **A finding that is wrong in context is suppressed on its line, with the reason:**
+  `// eslint-disable-next-line <rule> -- <reason>`. `require-description` rejects a
+  suppression with no reason, and one that no longer suppresses anything is an error. How to
+  answer the findings that take judgement:
+  [TypeScript style guide](docs/styleguide/typescript.md#lint-findings).
+
+  Run `pnpm exec tsc --noEmit`, `pnpm exec eslint .` (`--fix` to auto-fix) and
+  `pnpm exec prettier --check .` (`--write` to fix) before pushing.
+- **Tests:** `uv run pytest -q`; in Go repos, `go test ./...`; in TypeScript repos,
+  `pnpm exec vitest run`. Add coverage for new behaviour and regressions.
 - **CI:** each repo calls the shared reusable workflow for its language —
-  [`reusable-python-ci.yml`](.github/workflows/reusable-python-ci.yml) or
-  [`reusable-go-ci.yml`](.github/workflows/reusable-go-ci.yml). A repo's own `ci.yml` should
-  be a thin caller:
+  [`reusable-python-ci.yml`](.github/workflows/reusable-python-ci.yml),
+  [`reusable-go-ci.yml`](.github/workflows/reusable-go-ci.yml) or
+  [`reusable-typescript-ci.yml`](.github/workflows/reusable-typescript-ci.yml). A repo's own
+  `ci.yml` should be a thin caller:
 
   ```yaml
   jobs:
     ci:
-      uses: swimblocks/.github/.github/workflows/reusable-python-ci.yml@main   # or reusable-go-ci.yml
+      uses: swimblocks/.github/.github/workflows/reusable-python-ci.yml@main   # or reusable-go-ci.yml, reusable-typescript-ci.yml
   ```
 
   The Go workflow checks `go mod tidy -diff`, then runs `go build ./...`, `go test -race ./...`
-  and golangci-lint at a pinned version. Repo-specific gates (a coverage floor, an image
+  and golangci-lint at a pinned version. The TypeScript workflow runs
+  `pnpm install --frozen-lockfile`, then the type check, ESLint, the Prettier check and Vitest,
+  at the versions the repo's lockfile pins. Repo-specific gates (a coverage floor, an image
   build) go in further jobs in the repo's own `ci.yml`, beside the call.
 
 ## Code review
 
 Code follows the org style guide in [`docs/styleguide/`](docs/styleguide/README.md): the lint
 set above, a few points for every language, then one file per language, built on Google's
-[Go](https://google.github.io/styleguide/go/) and
-[Python](https://google.github.io/styleguide/pyguide.html) style guides. A review comment that
+[Go](https://google.github.io/styleguide/go/),
+[Python](https://google.github.io/styleguide/pyguide.html) and
+[TypeScript](https://google.github.io/styleguide/tsguide.html) style guides. A review comment that
 applies one of its points names the point's ID (`go/errors`), so the author can check the
 reasoning.
 
@@ -309,10 +362,17 @@ reword the guide or move a point into lint. Your reply is its record of why.
 - Go repos use Go modules. **Commit `go.mod` and `go.sum`**, and don't vendor. Change
   dependencies with `go get` and `go mod tidy`; CI runs `go mod tidy -diff`, which fails a PR
   whose `go.mod` or `go.sum` is out of date. The module path is `github.com/swimblocks/<repo>`.
+- TypeScript repos use [pnpm](https://pnpm.io/). Tools and dependencies go in `package.json`
+  (`devDependencies` for TypeScript, ESLint, Prettier and Vitest). **Commit
+  `pnpm-lock.yaml`**, and change dependencies with `pnpm add` / `pnpm remove`; CI runs
+  `pnpm install --frozen-lockfile`, which fails a PR whose `package.json` and lockfile disagree.
+  `pnpm-workspace.yaml` sets `minimumReleaseAge: 10080` (7 days, in minutes) to match the
+  Dependabot cooldown, and lists under `allowBuilds` the only dependencies whose install
+  scripts may run. Add one there only when it can't work without its script.
 - Dependabot config lives **per repo** at `.github/dependabot.yml` (GitHub has no org-wide
   Dependabot inheritance). Weekly `uv` (or `pip`, for a legacy repo) + github-actions updates
   is the default; Go repos use `gomod` + github-actions, plus `docker` when there is a
-  `Dockerfile`.
+  `Dockerfile`; TypeScript repos use `npm` (which covers pnpm) + github-actions.
 
 ## Environments (uv)
 
@@ -378,6 +438,46 @@ golangci-lint too:
 - `golangciLintVersion` is the version `reusable-go-ci.yml` pins, written without the `v`.
   Change the two together. The feature installs golangci-lint only while its
   `installGoTools` option is on, as it is by default.
+
+## Environments (TypeScript)
+
+TypeScript repos run on **the current Node.js LTS release**. The standard names no version
+number; in each repo, `package.json`'s `engines.node` is the single source of truth, and CI
+reads it. pnpm's version is pinned once too, in `devEngines.packageManager`, which `pnpm init`
+writes; any pnpm 11 or later switches to that version itself, so a newer global pnpm is fine.
+
+pnpm keeps dependencies in the project's `node_modules`, linked from a per-user store, so
+nothing is installed globally. The same commands run locally and in CI:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm exec tsc --noEmit
+pnpm exec eslint .
+pnpm exec prettier --check .
+pnpm exec vitest run
+```
+
+Rationale, layout and naming are in
+[`docs/design/0009-typescript-standard.md`](docs/design/0009-typescript-standard.md).
+
+A TypeScript repo's `.devcontainer/devcontainer.json` uses the official Node feature, which
+installs pnpm too:
+
+```json
+{
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "lts"
+    }
+  },
+  "postCreateCommand": "pnpm install --frozen-lockfile"
+}
+```
+
+- `"version": "lts"` is the current LTS release, as `engines.node` names it.
+- The feature installs the latest pnpm, which then switches to the version
+  `devEngines.packageManager` pins.
 
 ## Secrets & data
 
