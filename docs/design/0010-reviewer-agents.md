@@ -115,9 +115,25 @@ scopes. The reconciler fails a repo where the two disagree.
 
 **A change to CODEOWNERS or to the scopes always needs a person.** `CODEOWNERS` and `.github/` (the
 scopes file and the workflows) match only `*`, so they belong to the maintainers alone. The
-reconciler works out each repo's effective owners and fails one where `@swimblocks/approvers` owns
-`CODEOWNERS`, anything under `.github/`, or the `*` default, so a later, broader line can't hand
-them over unnoticed.
+reconciler checks that it stays that way (below), so a later, broader line can't hand them to the
+approver unnoticed.
+
+### The reconciler checks ownership
+
+`scripts/apply_settings.py` gains `verify_codeowners(repo)`, run by `rollout.yml` on every repo
+beside `verify_required_files`. Like the other `verify_*` functions it changes nothing: it reports
+`FAIL` and fails the rollout. It reads the repo's `CODEOWNERS` and `.github/review-scopes.yml` from
+the default branch, works out each tracked file's effective owners with last-match-wins, and fails
+the repo if:
+
+- any line names an account rather than a team;
+- `@swimblocks/approvers` is an effective owner of `CODEOWNERS`, of any file under `.github/`, or
+  of a file that no scope in `review-scopes.yml` covers;
+- a file a scope covers isn't owned by `@swimblocks/approvers`;
+- any line, including `*`, leaves out `@swimblocks/maintainers`.
+
+`docs/reconciler.md` describes the check, as it does the others. It's in the pilot's definition of
+done (Rollout step 3), so the approver doesn't go live in a repo the reconciler can't yet check.
 
 ### Planned scopes
 
@@ -223,8 +239,10 @@ The account brings upkeep either way: a token to rotate, and 2FA held by a perso
 2. `settings.yml` adds `swimblocks-merge` and turns on `require_last_push_approval`. The reconciler's
    ruleset check compares rules, not just names
    ([#45](https://github.com/swimblocks/.github/issues/45)), so a rule GitHub drops doesn't read as OK.
-3. The dependency reviewer, the approver's workflow and their callers land, with `review-scopes.yml`
-   and the new CODEOWNERS in the two pilot repos, and the reconciler's check that they agree.
+3. `verify_codeowners` lands in the reconciler first, then the dependency reviewer, the approver's
+   workflow and their callers, with `review-scopes.yml` and the new CODEOWNERS in the two pilot
+   repos. The approver's token goes into the org secret only once `verify_codeowners` passes on
+   both.
 4. After a few weeks of pilot, rollout under #16.
 
 ## Verification
