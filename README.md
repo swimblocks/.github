@@ -10,8 +10,14 @@ Organization-wide defaults for [SwimBlocks](https://github.com/swimblocks).
 - [`CODEOWNERS`](CODEOWNERS) — review requirements for policy-bearing files
 - [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE) — bug / feature / chore issue forms
 - [`.github/settings.yml`](.github/settings.yml) — declarative org-wide repo settings
-- [`.github/workflows/reusable-python-ci.yml`](.github/workflows/reusable-python-ci.yml) — shared
-  Python CI (ruff + pytest), called by each repo's `ci.yml`
+- [`.github/workflows/reusable-python-ci.yml`](.github/workflows/reusable-python-ci.yml),
+  [`reusable-go-ci.yml`](.github/workflows/reusable-go-ci.yml) and
+  [`reusable-typescript-ci.yml`](.github/workflows/reusable-typescript-ci.yml) — shared CI for
+  each org language, called by each repo's `ci.yml`
+- [`docs/styleguide/`](docs/styleguide/README.md) — the org style guide (general points, then
+  Go, Python and TypeScript), which the readability review applies
+- [`docs/design/`](docs/design/README.md) — design records for non-trivial changes to these
+  standards
 - [`.github/workflows/release.yml`](.github/workflows/release.yml) — publishes a weekly
   `settings-YYYY-MM-DD` release pinning the version of `settings.yml` the org is on
 - [`.github/workflows/rollout.yml`](.github/workflows/rollout.yml) — applies a released
@@ -32,6 +38,10 @@ Organization-wide defaults for [SwimBlocks](https://github.com/swimblocks).
   — the automatic readability review, called from each repo's copy of
   [`workflow-templates/readability-review.yml`](workflow-templates/readability-review.yml).
   See [`docs/readability-review.md`](docs/readability-review.md).
+- [`scripts/calibrate.py`](scripts/calibrate.py) — the weekly calibration report, run from
+  `swimblocks/.github-private`: counts lint suppressions (Go and TypeScript) and how review
+  findings were answered, and opens an issue for each case for changing the lint set or the
+  style guide
 - [`.github/workflows/reusable-security-review.yml`](.github/workflows/reusable-security-review.yml)
   — the automatic security review, which checks each pull request against the
   [security guide](docs/security/README.md), called from each repo's copy of
@@ -43,7 +53,8 @@ Organization-wide defaults for [SwimBlocks](https://github.com/swimblocks).
 
 GitHub automatically applies the community-health files above to any repo in the org that
 doesn't define its own. Reusable workflows are referenced explicitly via
-`uses: swimblocks/.github/.github/workflows/reusable-python-ci.yml@main`.
+`uses: swimblocks/.github/.github/workflows/reusable-python-ci.yml@main` (or the Go or
+TypeScript workflow).
 
 See [CONTRIBUTING.md → Repo settings (org-wide policy)](CONTRIBUTING.md#repo-settings-org-wide-policy)
 for the policy table and enforcement details.
