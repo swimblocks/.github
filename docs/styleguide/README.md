@@ -5,6 +5,7 @@ each language adds its own:
 
 - [Go](go.md)
 - [Python](python.md)
+- [TypeScript](typescript.md)
 
 **Lint enforces this guide.** The org lint set for each language
 ([CONTRIBUTING.md](../../CONTRIBUTING.md#quality-gates)) is how the parts of the style a machine
