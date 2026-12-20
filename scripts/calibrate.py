@@ -215,13 +215,14 @@ def line_link(links: dict[str, str], repo: str, path: str, line: int) -> str:
 # ---------------------------------------------------------------------------
 
 NOLINT = re.compile(r"//nolint:([\w,-]+)(?:\s*//\s*(.*\S))?")
-# `// eslint-disable-next-line a, b -- why`, `-line`, or `/* eslint-disable ... */`.
+# A comment that starts `eslint-disable a, b -- why`, or `-next-line` or `-line`.
 ESLINT_DISABLE = re.compile(
-    r"(?://|/\*)\s*eslint-disable(?:-next-line|-line)?(?=\s|\*/|$)(.*?)(?:\*/|$)"
+    r"\s*eslint-disable(?:-next-line|-line)?(?=\s|$)(.*)", re.DOTALL
 )
 TYPESCRIPT_SOURCES = (".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs")
 TYPESCRIPT_SKIPPED = ("node_modules/", "dist/", "coverage/")
 ALL_RULES = "(all rules)"  # an eslint-disable that names no rule
+ALL_RULES_KEY = "all-rules"  # ALL_RULES in an issue key, which can't hold spaces
 
 
 @dataclass
@@ -243,17 +244,70 @@ def parse_nolint(text: str) -> list[tuple[str, str]]:
     return [(linter, reason) for linter in match.group(1).split(",") if linter]
 
 
-def parse_eslint_disable(text: str) -> list[tuple[str, str]]:
-    """The (rule, reason) pairs an `eslint-disable` directive on this line suppresses.
+def js_comments(source: str) -> list[tuple[int, str]]:
+    """The (line, text) of each comment in JavaScript or TypeScript *source*.
 
-    A directive that names no rule turns off every rule; it is counted under ALL_RULES.
+    Text inside string and template literals is skipped, so a string that looks like
+    a directive isn't counted. Regular expression literals aren't recognised; one
+    holding a quote or `//` can misplace what follows on its line.
     """
-    match = ESLINT_DISABLE.search(text)
+    found = []
+    i, line, n = 0, 1, len(source)
+    while i < n:
+        if source.startswith("//", i):
+            end = source.find("\n", i)
+            end = n if end < 0 else end
+            found.append((line, source[i + 2 : end]))
+            i = end
+        elif source.startswith("/*", i):
+            end = source.find("*/", i + 2)
+            end = n if end < 0 else end
+            body = source[i + 2 : end]
+            found.append((line, body))
+            line += body.count("\n")
+            i = end + 2
+        elif source[i] in "'\"`":
+            i, line = skip_literal(source, i, line)
+        else:
+            line += source[i] == "\n"
+            i += 1
+    return found
+
+
+def skip_literal(source: str, i: int, line: int) -> tuple[int, int]:
+    """Where the string or template literal starting at *i* ends, and the line there."""
+    quote, depth, i = source[i], 0, i + 1
+    while i < len(source):
+        c = source[i]
+        if c == "\\":
+            line += source[i + 1 : i + 2] == "\n"
+            i += 2
+            continue
+        line += c == "\n"
+        if quote == "`" and source.startswith("${", i):
+            depth, i = depth + 1, i + 2
+            continue
+        if depth and c == "}":
+            depth -= 1
+        elif not depth and (c == quote or (c == "\n" and quote != "`")):
+            return i + 1, line
+        i += 1
+    return i, line
+
+
+def parse_eslint_disable(comment: str) -> list[tuple[str, str]]:
+    """The (rule, reason) pairs a comment's `eslint-disable` directive suppresses.
+
+    *comment* is the comment's text without its `//` or `/* */`; ESLint reads a
+    directive only at its start. A directive that names no rule turns off every rule;
+    it is counted under ALL_RULES.
+    """
+    match = ESLINT_DISABLE.match(comment)
     if not match:
         return []
     rules, _, reason = match.group(1).partition("--")
     names = [r.strip() for r in rules.split(",") if r.strip()]
-    return [(name, reason.strip()) for name in names or [ALL_RULES]]
+    return [(name, " ".join(reason.split())) for name in names or [ALL_RULES]]
 
 
 def find_typescript_suppressions(repo: str, root: Path) -> list[Suppression]:
@@ -264,9 +318,9 @@ def find_typescript_suppressions(repo: str, root: Path) -> list[Suppression]:
             continue
         if any(rel.startswith(d) or f"/{d}" in rel for d in TYPESCRIPT_SKIPPED):
             continue
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        for number, text in enumerate(lines, 1):
-            for rule, reason in parse_eslint_disable(text):
+        source = path.read_text(encoding="utf-8", errors="replace")
+        for number, comment in js_comments(source):
+            for rule, reason in parse_eslint_disable(comment):
                 found.append(Suppression(repo, rel, number, rule, reason, "typescript"))
     return found
 
@@ -302,7 +356,8 @@ def suppression_observations(
             for eid, s, why in zip(ids, group, reasons(group))
         }
         if language == "typescript":
-            key = f"lint:typescript/{linter}:suppressed"
+            name = ALL_RULES_KEY if linter == ALL_RULES else linter
+            key = f"lint:typescript/{name}:suppressed"
             statement = (
                 f"`{linter}` is suppressed {len(group)} times across the org's "
                 "TypeScript repos. A rule suppressed this often is either set up wrong "
