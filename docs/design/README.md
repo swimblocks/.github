@@ -25,4 +25,4 @@ design, which links the one it changes.
 | [0007](0007-review-standard.md) | Automatic readability review and a stricter Go lint set | implemented |
 | [0008](0008-dependabot-standard.md) | A Dependabot standard for every repo | proposed |
 | [0009](0009-typescript-standard.md) | TypeScript as an org language | proposed |
-| [0010](0010-reviewer-agents.md) | Reviewer agents as machine users, in lanes | proposed |
+| [0010](0010-reviewer-agents.md) | Reviewer agents in lanes, and one approver | proposed |
