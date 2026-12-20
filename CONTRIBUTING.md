@@ -134,10 +134,6 @@ repo names, documentation, and spellings an ecosystem has fixed.**
   (`0004-uv-standard.md`); ecosystem-fixed spellings (`requirements-dev.txt`).
 - **Leave alone** what a tool dictates: `README.md`, `CODEOWNERS`, `ISSUE_TEMPLATE/`,
   `__init__.py`, `pyproject.toml`.
-- **TypeScript source files are `kebab-case`** (`web-bot-auth.ts`, `web-bot-auth.test.ts`),
-  as the Google TypeScript Style Guide and most TypeScript projects write them
-  ([design 0009](docs/design/0009-typescript-standard.md#naming)). Directories stay
-  `snake_case`.
 
 **"Executable" means the executable bit is set in the filesystem**, not that something
 happens to be runnable via an interpreter — `scripts/apply_settings.py` is a source
