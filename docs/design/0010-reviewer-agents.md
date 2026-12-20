@@ -45,23 +45,31 @@ token (below).
 ### CODEOWNERS is the switch
 
 Whether a reviewer's approval counts, and for which files, is set in each repo's CODEOWNERS by
-listing its team beside the person:
+listing its team beside the maintainers' team. CODEOWNERS names only teams, never a person's
+or a bot's account, so who is on a team changes in the org, not in every repo:
 
 ```
-*                          @gavinbee
-pyproject.toml             @gavinbee @swimblocks/dependency-reviewers
-uv.lock                    @gavinbee @swimblocks/dependency-reviewers
-**/go.mod                  @gavinbee @swimblocks/dependency-reviewers
-**/go.sum                  @gavinbee @swimblocks/dependency-reviewers
+*                          @swimblocks/maintainers
+pyproject.toml             @swimblocks/maintainers @swimblocks/dependency-reviewers
+uv.lock                    @swimblocks/maintainers @swimblocks/dependency-reviewers
+**/go.mod                  @swimblocks/maintainers @swimblocks/dependency-reviewers
+**/go.sum                  @swimblocks/maintainers @swimblocks/dependency-reviewers
+/.github/                  @swimblocks/maintainers
+/CODEOWNERS                @swimblocks/maintainers
 ```
 
 CODEOWNERS is last-match-wins, so each file has one line and one set of owners. A pull request
 needs an approval from an owner of every owned file it changes. A dependency reviewer's
 approval covers a lockfile, and code in the same pull request still needs its own owner. The
-person stays on every line, so they can still approve any file.
+maintainers' team stays on every line, so a person can still approve any file.
 
-Taking a team off a line takes its approvals away. Adding a lane is a CODEOWNERS change,
-reviewed like any other.
+Taking a team off a line takes its approvals away. Adding a lane is a CODEOWNERS change.
+
+**A change to CODEOWNERS always needs a person.** The last lines give `CODEOWNERS` and
+`.github/` (where the workflows that hold reviewers' tokens live) to the maintainers alone, and
+last-match-wins means no earlier line can widen them. The reconciler checks every repo's
+CODEOWNERS and fails one where a reviewer team owns `CODEOWNERS`, `.github/` or `*`, or where
+those lines aren't last, so a change that slipped through is reported at the next rollout.
 
 ### Lanes
 
@@ -108,7 +116,11 @@ guards keep merges off the bots:
    repo admins as its only bypass actor. Merging a pull request updates `main`, so only an
    admin can merge, whatever a token allows. It's a ruleset of its own because a bypass applies
    to a whole ruleset. An admin's bypass on `swimblocks-merge` shouldn't stretch to skipping
-   review.
+   review by accident.
+
+**Break glass stays.** Admins keep their `always` bypass on `swimblocks-default`, so a person
+can still merge a pull request whose reviews haven't passed: a stuck or broken reviewer never
+blocks an urgent fix. GitHub records each bypass in the audit log.
 
 Tokens are stored as Actions secrets in the org, scoped to the repos that use them, and the
 workflows that use them run on `pull_request_target`. That runs the base branch's copy of the
@@ -152,24 +164,35 @@ reads each one.
 
 ### Accounts and cost
 
-GitHub's terms allow one person a single free machine account. Every reviewer account past the
-first is a paid account (GitHub Pro, about $4 a month each). Each account also brings upkeep: a
-token to rotate, 2FA held by a person, and a team.
+**The plan costs nothing.** GitHub's terms allow one person a single free machine account, and
+on GitHub Free org members are free. Phase 1 needs one account, so it's free.
 
-Phase 1 needs only the first. Before a second lane, decide between one account per reviewer, as
-above, and a single approving account that approves on the verdicts of several reviewers,
-reported as checks. The second costs nothing more, but CODEOWNERS then can't tell the lanes
-apart.
+More lanes stay free too, by keeping that one account as the only approver: each lane's
+reviewer reports its verdict as a check, and the approver approves a pull request only for the
+files whose lane checks passed. CODEOWNERS then has one reviewer team, not one per lane, so
+the lanes live in the approving workflow rather than in CODEOWNERS.
+
+Money comes in only by choice:
+
+| Choice | Cost | Buys |
+|---|---|---|
+| An account per reviewer | GitHub Pro, about $4 a month for each account past the first | Lanes in CODEOWNERS, and each reviewer's approval under its own name |
+| GitHub Team | About $4 a user a month, machine users included | Rulesets and code owners in private repos, closing the private-repo gap |
+
+Each account also brings upkeep, paid or not: a token to rotate, 2FA held by a person, and a
+team.
 
 ## Rollout
 
 1. The person creates `swimblocks-dependency-reviewer`, adds it to the org and to
-   `@swimblocks/dependency-reviewers`, and stores its token as an org Actions secret.
+   `@swimblocks/dependency-reviewers`, and stores its token as an org Actions secret. The
+   maintainers join `@swimblocks/maintainers`.
 2. `settings.yml` adds `swimblocks-merge` and turns on `require_last_push_approval`. The
    reconciler's ruleset check compares rules, not just names
    ([#45](https://github.com/swimblocks/.github/issues/45)), so a rule GitHub drops doesn't read
    as OK.
-3. The workflow and its caller land, with CODEOWNERS lines in the two pilot repos.
+3. The workflow and its caller land, with the new CODEOWNERS in the two pilot repos, and the
+   reconciler's CODEOWNERS check.
 4. After a few weeks of pilot, rollout under #16.
 
 ## Verification
@@ -180,13 +203,16 @@ apart.
 - The reviewer's token is refused on the merge endpoint and on a push.
 - A non-admin account with write access can't merge into `main` in a public repo.
 - A pull request that edits the workflow's caller doesn't change what the run does.
+- A pull request that adds a reviewer team to `CODEOWNERS`'s own line can't be approved by
+  that reviewer, and the reconciler fails the repo if it's merged anyway.
 
 ## Open items
 
 - **0008's grouping.** [0008](0008-dependabot-standard.md) proposes one weekly group for minor
   and patch updates, to cut how many a person reads. Once a reviewer approves them, single
   updates are wanted instead, so a failure names its update. 0008 changes before its rollout.
-- **One account per reviewer, or one approver.** Decided before a second lane (above).
+- **One approver, or an account per reviewer.** One free approver is the plan. Paying for an
+  account per reviewer is decided, if ever, before a second lane.
 - **The private-repo gap,** decided before phase 3: GitHub Team, or accepting that private repos
   rely on workflows.
 - **Moving the readability and security reviews to their own accounts,** if their verdicts
