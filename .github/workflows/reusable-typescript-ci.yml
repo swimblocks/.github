@@ -1,0 +1,63 @@
+name: reusable-typescript-ci
+
+# Shared TypeScript CI for SwimBlocks repos (docs/design/0009-typescript-standard.md). Call it
+# from a repo's own ci.yml:
+#
+#   jobs:
+#     ci:
+#       uses: swimblocks/.github/.github/workflows/reusable-typescript-ci.yml@main
+#
+# Optionally override inputs:
+#   with:
+#     run-lint: true
+#
+# Nothing here names a version. package.json pins pnpm (devEngines.packageManager) and names
+# the Node release (engines.node), and pnpm-lock.yaml pins TypeScript, ESLint, Prettier and
+# Vitest, so CI runs what a developer runs. The lint configuration is the repo's committed
+# eslint.config.js.
+#
+# Repo-specific gates (a coverage floor, a build, an extension package) stay in the repo's own
+# ci.yml as further jobs beside this one.
+
+on:
+  workflow_call:
+    inputs:
+      run-lint:
+        description: Whether to run ESLint and the Prettier check
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - name: Install
+        # Fails when package.json and pnpm-lock.yaml disagree, the counterpart of
+        # `uv sync --locked`.
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm exec tsc --noEmit
+
+      - name: Lint (ESLint)
+        if: ${{ inputs.run-lint }}
+        run: pnpm exec eslint .
+
+      - name: Format (Prettier)
+        if: ${{ inputs.run-lint }}
+        run: pnpm exec prettier --check .
+
+      - name: Tests
+        run: pnpm exec vitest run
